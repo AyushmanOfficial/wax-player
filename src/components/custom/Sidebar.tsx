@@ -174,8 +174,8 @@ export default function Sidebar() {
                   <div className="mx-2 w-px h-3 bg-white/10 self-center" />
 
                   {/* Build Number */}
-                  <span className="text-white/60 font-mono text-[10px] uppercase">
-                    build_001
+                  <span className="text-white/60 font-mono text-[9px]">
+                    BUILD_001+ap
                   </span>
                 </div>
               </motion.div>
