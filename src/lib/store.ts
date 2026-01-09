@@ -10,8 +10,8 @@ export interface Track {
   artist?: string;
   album?: string;
   file: File;
-  url: string;        // For <audio>
-  pictureUrl?: string; // For album artwork
+  url: string;
+  pictureUrl?: string;
 }
 
 interface WaxPlayerState {
@@ -35,21 +35,27 @@ interface WaxPlayerState {
   clear: () => void;
 }
 
-// IndexedDB helpers
 const DB_NAME = 'wax-player';
 const STORE_NAME = 'directory';
 
 async function saveHandle(handle: FileSystemDirectoryHandle) {
-  const db = await openDB(DB_NAME, 1, { upgrade(db) { db.createObjectStore(STORE_NAME); } });
+  const db = await openDB(DB_NAME, 1, {
+    upgrade(db) {
+      db.createObjectStore(STORE_NAME);
+    },
+  });
   await db.put(STORE_NAME, handle, 'directory');
 }
 
 async function getSavedHandle(): Promise<FileSystemDirectoryHandle | null> {
-  const db = await openDB(DB_NAME, 1, { upgrade(db) { db.createObjectStore(STORE_NAME); } });
+  const db = await openDB(DB_NAME, 1, {
+    upgrade(db) {
+      db.createObjectStore(STORE_NAME);
+    },
+  });
   return (await db.get(STORE_NAME, 'directory')) || null;
 }
 
-// Read metadata and album art
 async function readMetadata(file: File): Promise<{
   title?: string;
   artist?: string;
@@ -58,26 +64,35 @@ async function readMetadata(file: File): Promise<{
 }> {
   try {
     const metadata = await parseBlob(file);
-
     let pictureUrl: string | undefined;
 
-    if (metadata.common.picture && metadata.common.picture.length > 0) {
-      const pic = metadata.common.picture[0];
-      // Make sure we get the full data buffer
+    const pic = metadata.common.picture?.[0];
+    if (pic) {
       const blob = new Blob([new Uint8Array(pic.data).buffer], { type: pic.format });
       pictureUrl = URL.createObjectURL(blob);
     }
 
     return {
-      title: metadata.common.title || undefined,
-      artist: metadata.common.artist || undefined,
-      album: metadata.common.album || undefined,
+      title: metadata.common.title ?? undefined,
+      artist: metadata.common.artist ?? undefined,
+      album: metadata.common.album ?? undefined,
       pictureUrl,
     };
-  } catch (err) {
-    console.warn('Failed to read metadata', err);
+  } catch {
     return {};
   }
+}
+
+async function ensureReadPermission(handle: FileSystemDirectoryHandle): Promise<boolean> {
+  const queryPermission = handle.queryPermission?.bind(handle);
+  const requestPermission = handle.requestPermission?.bind(handle);
+
+  let permission: 'granted' | 'denied' | 'prompt' | undefined;
+
+  if (queryPermission) permission = await queryPermission({ mode: 'read' });
+  if (permission !== 'granted' && requestPermission) permission = await requestPermission({ mode: 'read' });
+
+  return permission === 'granted';
 }
 
 export const useWaxPlayerStore = create<WaxPlayerState>((set, get) => ({
@@ -92,6 +107,7 @@ export const useWaxPlayerStore = create<WaxPlayerState>((set, get) => ({
       alert('File System Access API requires a Chromium browser.');
       return;
     }
+
     const handle = await (window as any).showDirectoryPicker();
     set({ directoryHandle: handle });
     await saveHandle(handle);
@@ -102,7 +118,6 @@ export const useWaxPlayerStore = create<WaxPlayerState>((set, get) => ({
     const { directoryHandle, tracks: oldTracks } = get();
     if (!directoryHandle) return;
 
-    // Revoke old object URLs to free memory
     oldTracks.forEach(track => {
       URL.revokeObjectURL(track.url);
       if (track.pictureUrl) URL.revokeObjectURL(track.pictureUrl);
@@ -117,7 +132,7 @@ export const useWaxPlayerStore = create<WaxPlayerState>((set, get) => ({
 
         tracks.push({
           id: crypto.randomUUID(),
-          title: meta.title || file.name.replace(/\.[^/.]+$/, ''),
+          title: meta.title ?? file.name.replace(/\.[^/.]+$/, ''),
           artist: meta.artist,
           album: meta.album,
           file,
@@ -134,20 +149,20 @@ export const useWaxPlayerStore = create<WaxPlayerState>((set, get) => ({
     const savedHandle = await getSavedHandle();
     if (!savedHandle) return;
 
-    const permission = await savedHandle.queryPermission({ mode: 'read' });
-    if (permission === 'granted' || (await savedHandle.requestPermission({ mode: 'read' })) === 'granted') {
-      set({ directoryHandle: savedHandle });
-      await get().loadTracksFromDirectory();
-    }
+    const granted = await ensureReadPermission(savedHandle);
+    if (!granted) return;
+
+    set({ directoryHandle: savedHandle });
+    await get().loadTracksFromDirectory();
   },
 
-  setCurrentIndex: (index) => {
+  setCurrentIndex: index => {
     const { tracks } = get();
     if (!tracks[index]) return;
     set({ currentIndex: index, nowPlaying: tracks[index] });
   },
 
-  setNowPlaying: (track) => {
+  setNowPlaying: track => {
     const { tracks } = get();
     const index = tracks.findIndex(t => t.id === track.id);
     if (index === -1) return;
@@ -171,7 +186,6 @@ export const useWaxPlayerStore = create<WaxPlayerState>((set, get) => ({
 
   clear: () => {
     const { tracks } = get();
-    // Revoke all object URLs
     tracks.forEach(track => {
       URL.revokeObjectURL(track.url);
       if (track.pictureUrl) URL.revokeObjectURL(track.pictureUrl);
