@@ -98,37 +98,37 @@ export const useWaxPlayerStore = create<WaxPlayerState>((set, get) => ({
     await get().loadTracksFromDirectory();
   },
 
-loadTracksFromDirectory: async () => {
-  const { directoryHandle, tracks: oldTracks } = get();
-  if (!directoryHandle) return;
+  loadTracksFromDirectory: async () => {
+    const { directoryHandle, tracks: oldTracks } = get();
+    if (!directoryHandle) return;
 
-  oldTracks.forEach(track => {
-    URL.revokeObjectURL(track.url);
-    if (track.pictureUrl) URL.revokeObjectURL(track.pictureUrl);
-  });
+    // Revoke old object URLs to free memory
+    oldTracks.forEach(track => {
+      URL.revokeObjectURL(track.url);
+      if (track.pictureUrl) URL.revokeObjectURL(track.pictureUrl);
+    });
 
-  const tracks: Track[] = [];
+    const tracks: Track[] = [];
+    for await (const entry of directoryHandle.values()) {
+      if (entry.kind === 'file' && /\.(mp3|wav|flac|ogg|m4a)$/i.test(entry.name)) {
+        const fileHandle = entry as FileSystemFileHandle;
+        const file = await fileHandle.getFile();
+        const meta = await readMetadata(file);
 
-  for await (const entry of (directoryHandle as unknown as AsyncIterable<FileSystemHandle>)) {
-    if (entry.kind === 'file' && /\.(mp3|wav|flac|ogg|m4a)$/i.test(entry.name)) {
-      const fileHandle = entry as FileSystemFileHandle;
-      const file = await fileHandle.getFile();
-      const meta = await readMetadata(file);
-
-      tracks.push({
-        id: crypto.randomUUID(),
-        title: meta.title || file.name.replace(/\.[^/.]+$/, ''),
-        artist: meta.artist,
-        album: meta.album,
-        file,
-        url: URL.createObjectURL(file),
-        pictureUrl: meta.pictureUrl,
-      });
+        tracks.push({
+          id: crypto.randomUUID(),
+          title: meta.title || file.name.replace(/\.[^/.]+$/, ''),
+          artist: meta.artist,
+          album: meta.album,
+          file,
+          url: URL.createObjectURL(file),
+          pictureUrl: meta.pictureUrl,
+        });
+      }
     }
-  }
 
-  set({ tracks, currentIndex: 0, nowPlaying: tracks[0] ?? null });
-},
+    set({ tracks, currentIndex: 0, nowPlaying: tracks[0] ?? null });
+  },
 
   restoreDirectory: async () => {
     const savedHandle = await getSavedHandle();
