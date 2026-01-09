@@ -102,7 +102,6 @@ loadTracksFromDirectory: async () => {
   const { directoryHandle, tracks: oldTracks } = get();
   if (!directoryHandle) return;
 
-  // Revoke old object URLs to free memory
   oldTracks.forEach(track => {
     URL.revokeObjectURL(track.url);
     if (track.pictureUrl) URL.revokeObjectURL(track.pictureUrl);
@@ -110,10 +109,9 @@ loadTracksFromDirectory: async () => {
 
   const tracks: Track[] = [];
 
-  // Iterate over entries in the directory
-  for await (const [name, entry] of directoryHandle.entries()) {
-    if (entry.kind === 'file' && /\.(mp3|wav|flac|ogg|m4a)$/i.test(name)) {
-      const fileHandle: FileSystemFileHandle = entry;
+  for await (const entry of (directoryHandle as unknown as AsyncIterable<FileSystemHandle>)) {
+    if (entry.kind === 'file' && /\.(mp3|wav|flac|ogg|m4a)$/i.test(entry.name)) {
+      const fileHandle = entry as FileSystemFileHandle;
       const file = await fileHandle.getFile();
       const meta = await readMetadata(file);
 
